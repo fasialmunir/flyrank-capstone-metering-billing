@@ -31,3 +31,12 @@ class GenerateResponse(BaseModel):
     cost_usd: str
     remaining_calls: int
     remaining_tokens: int
+
+class CheckoutRequest(BaseModel):
+    success_url: str = Field(default="http://localhost:8000/docs?checkout=success")
+    cancel_url: str = Field(default="http://localhost:8000/docs?checkout=cancel")
+
+
+class CheckoutResponse(BaseModel):
+    checkout_url: str
+    session_id: str    

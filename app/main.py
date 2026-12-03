@@ -1,17 +1,22 @@
-# FastAPI app & POST /generate route
 from typing import Annotated
 from uuid import UUID
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.billing import BillingService
 from app.database import get_db
-from app.schemas import GenerateRequest, GenerateResponse
+from app.schemas import (
+    CheckoutRequest,
+    CheckoutResponse,
+    GenerateRequest,
+    GenerateResponse,
+)
 from app.services import MeterService
 
 app = FastAPI(
     title="Usage Metering & Billing Engine",
     description="Idempotent SaaS usage metering, quota enforcement, and Stripe subscription sync.",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 
@@ -43,4 +48,37 @@ def generate_completion(
         tenant_id=x_tenant_id,
         idempotency_key=idempotency_key,
         payload=payload,
+    )
+
+
+@app.post("/billing/checkout", response_model=CheckoutResponse)
+def create_checkout(
+    payload: CheckoutRequest,
+    x_tenant_id: Annotated[UUID | None, Header()] = None,
+    db: Session = Depends(get_db),
+):
+    if not x_tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing required 'X-Tenant-ID' header.",
+        )
+    return BillingService.create_pro_checkout_session(
+        db=db,
+        tenant_id=x_tenant_id,
+        success_url=payload.success_url,
+        cancel_url=payload.cancel_url,
+    )
+
+
+@app.post("/webhooks/stripe")
+async def stripe_webhook(
+    request: Request,
+    stripe_signature: Annotated[str | None, Header(alias="Stripe-Signature")] = None,
+    db: Session = Depends(get_db),
+):
+    raw_body = await request.body()
+    return BillingService.handle_webhook(
+        db=db,
+        raw_payload=raw_body,
+        stripe_signature=stripe_signature,
     )
