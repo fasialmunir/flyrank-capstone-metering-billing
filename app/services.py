@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Plan, Subscription, Tenant, UsageEvent
 from app.pricing import calculate_event_cost_micro_cents, format_micro_cents_usd
-from app.schemas import GenerateRequest, GenerateResponse
+from app.schemas import GenerateRequest, GenerateResponse,UsageRollupResponse
 
 
 class MeterService:
@@ -162,3 +162,78 @@ class MeterService:
             return GenerateResponse(**cached)
 
         return response_obj
+
+    @staticmethod
+    def get_usage_rollup(db: Session, tenant_id: UUID) -> UsageRollupResponse:
+        tenant = db.get(Tenant, tenant_id)
+        if not tenant:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Tenant '{tenant_id}' not found.",
+            )
+
+        subscription = db.execute(
+            select(Subscription).where(Subscription.tenant_id == tenant_id)
+        ).scalar_one_or_none()
+
+        if not subscription:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No subscription found for tenant.",
+            )
+
+        plan = db.get(Plan, subscription.plan_id)
+
+        row = db.execute(
+            select(
+                func.coalesce(func.sum(UsageEvent.api_calls), 0),
+                func.coalesce(func.sum(UsageEvent.input_tokens), 0),
+                func.coalesce(func.sum(UsageEvent.cached_input_tokens), 0),
+                func.coalesce(func.sum(UsageEvent.output_tokens), 0),
+                func.coalesce(func.sum(UsageEvent.reasoning_tokens), 0),
+                func.coalesce(func.sum(UsageEvent.cost_micro_cents), 0),
+            ).where(
+                UsageEvent.tenant_id == tenant_id,
+                UsageEvent.created_at >= subscription.current_period_start,
+                UsageEvent.created_at < subscription.current_period_end,
+            )
+        ).one()
+
+        used_calls = int(row[0])
+        input_tokens = int(row[1])
+        cached_input_tokens = int(row[2])
+        output_tokens = int(row[3])
+        reasoning_tokens = int(row[4])
+        total_cost_micro_cents = int(row[5])
+
+        used_tokens = (
+            input_tokens
+            + cached_input_tokens
+            + output_tokens
+            + reasoning_tokens
+        )
+
+        return UsageRollupResponse(
+            tenant_id=tenant.id,
+            tenant_name=tenant.name,
+            plan_id=plan.id,
+            plan_name=plan.name,
+            subscription_status=subscription.status,
+            period_start=subscription.current_period_start.isoformat(),
+            period_end=subscription.current_period_end.isoformat(),
+            used_calls=used_calls,
+            call_limit=plan.monthly_call_limit,
+            remaining_calls=max(0, plan.monthly_call_limit - used_calls),
+            used_tokens=used_tokens,
+            token_limit=plan.monthly_token_limit,
+            remaining_tokens=max(0, plan.monthly_token_limit - used_tokens),
+            breakdown={
+                "input_tokens": input_tokens,
+                "cached_input_tokens": cached_input_tokens,
+                "output_tokens": output_tokens,
+                "reasoning_tokens": reasoning_tokens,
+            },
+            total_cost_micro_cents=total_cost_micro_cents,
+            total_cost_usd=format_micro_cents_usd(total_cost_micro_cents),
+        )    
+        

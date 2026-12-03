@@ -40,3 +40,22 @@ class CheckoutRequest(BaseModel):
 class CheckoutResponse(BaseModel):
     checkout_url: str
     session_id: str    
+
+    
+class UsageRollupResponse(BaseModel):
+    tenant_id: UUID
+    tenant_name: str
+    plan_id: str
+    plan_name: str
+    subscription_status: str
+    period_start: str
+    period_end: str
+    used_calls: int
+    call_limit: int
+    remaining_calls: int
+    used_tokens: int
+    token_limit: int
+    remaining_tokens: int
+    breakdown: dict[str, int]
+    total_cost_micro_cents: int
+    total_cost_usd: str    

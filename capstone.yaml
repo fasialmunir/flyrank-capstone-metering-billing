@@ -1,0 +1,15 @@
+name: usage-metering-billing-engine
+track: backend
+language: python
+framework: fastapi
+base_url: http://localhost:8000
+setup: docker compose up -d && pip install -r requirements.txt
+seed: python -m scripts.seed
+run: uvicorn app.main:app --host 0.0.0.0 --port 8000
+test: pytest -v
+endpoints:
+  health: GET /health
+  meter: POST /generate
+  usage: GET /usage
+  checkout: POST /billing/checkout
+  webhook: POST /webhooks/stripe

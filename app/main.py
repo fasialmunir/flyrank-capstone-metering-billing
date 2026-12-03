@@ -10,6 +10,7 @@ from app.schemas import (
     CheckoutResponse,
     GenerateRequest,
     GenerateResponse,
+    UsageRollupResponse,
 )
 from app.services import MeterService
 
@@ -82,3 +83,16 @@ async def stripe_webhook(
         raw_payload=raw_body,
         stripe_signature=stripe_signature,
     )
+
+
+@app.get("/usage", response_model=UsageRollupResponse)
+def get_tenant_usage(
+    x_tenant_id: Annotated[UUID | None, Header()] = None,
+    db: Session = Depends(get_db),
+):
+    if not x_tenant_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing required 'X-Tenant-ID' header.",
+        )
+    return MeterService.get_usage_rollup(db=db, tenant_id=x_tenant_id)    
